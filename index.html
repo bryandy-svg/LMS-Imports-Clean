@@ -1954,7 +1954,7 @@
 
     function saveItems(options = {}) {
       const shouldSync = options.sync !== false;
-      cacheItemPhotos();
+      if (!options.photosHandled) cacheItemPhotos();
       try {
         localStorage.setItem(storageKey, JSON.stringify(state.items.map(slimItemForLocalCache)));
       } catch (error) {
@@ -1968,7 +1968,7 @@
           $("syncDetail").textContent = "Browser storage is full, so changes will rely on Supabase sync.";
         }
       }
-      render();
+      if (!options.background || state.view !== "requests") render();
       if (shouldSync) scheduleSupabaseSync();
     }
 
@@ -6070,7 +6070,7 @@
       if (!id) return;
       if (String(action).toUpperCase() === "DELETE") {
         state.items = state.items.filter(item => item.id !== id);
-        saveItems({ sync: false });
+        saveItems({ sync: false, background: true, photosHandled: true });
         return;
       }
       try {
@@ -6085,7 +6085,7 @@
         const incoming = { ...data.payload, updatedAt: data.updated_at || data.payload.updatedAt };
         state.items = mergeOnlineRecords(state.items, [incoming]);
         await cacheItemPhotos([incoming]);
-        saveItems({ sync: false });
+        saveItems({ sync: false, background: true, photosHandled: true });
         $("syncStatus").textContent = "Live inventory updated";
         $("syncDetail").textContent = `${incoming.name || "Inventory item"} was updated by another user.`;
       } catch {
@@ -6127,7 +6127,7 @@
         state.items = mergeOnlineRecords(state.items, changedItems);
         await cacheItemPhotos(changedItems);
         rememberSyncCursor(itemSyncCursorKey, changedRows, state.items);
-        saveItems({ sync: false });
+        saveItems({ sync: false, background: true, photosHandled: true });
         $("syncStatus").textContent = "Inventory updated";
         $("syncDetail").textContent = `Loaded ${changedItems.length} newer item change${changedItems.length === 1 ? "" : "s"} from other users.`;
         return changedItems.length;
@@ -6305,11 +6305,11 @@
           });
           if (batchRestored.length) {
             await cacheItemPhotos(batchRestored);
-            render();
+            if (!options.silent || state.view !== "requests") render();
           }
         }
         if (restored) {
-          saveItems({ sync: false });
+          saveItems({ sync: false, background: options.silent, photosHandled: true });
           $("syncStatus").textContent = "Photos restored";
           $("syncDetail").textContent = `Restored ${restored} photo${restored === 1 ? "" : "s"} once, then saved them to the local photo cache.`;
         } else if (!options.silent) {
