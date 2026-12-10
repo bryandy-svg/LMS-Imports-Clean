@@ -3452,14 +3452,14 @@
       const lines = requestLines(request);
       const documentNumber = requestDocumentNumber(request);
       const totals = lines.reduce((summary, line) => {
-        const unitCost = requestLineCost(line);
+        const unitCost = requestLineCost(line, request);
         summary.quantity += Number(line.quantity || 0);
         if (unitCost !== null) summary.cost += unitCost * Number(line.quantity || 0);
         return summary;
       }, { quantity: 0, cost: 0 });
       const rows = lines.map(line => {
         const item = state.items.find(record => record.id === line.itemId);
-        const unitCost = requestLineCost(line);
+        const unitCost = requestLineCost(line, request);
         const lineTotal = unitCost === null ? null : unitCost * Number(line.quantity || 0);
         const photo = item?.photoData || request.photoData || "";
         return `<tr>
@@ -3516,11 +3516,13 @@
       }
     }
 
-    function requestLineCost(line) {
+    function requestLineCost(line, request) {
       const item = state.items.find(record => record.id === line.itemId);
       const savedLineCost = line.unitCost !== undefined && line.unitCost !== null && line.unitCost !== ""
         ? Number(line.unitCost || 0)
         : null;
+      if (request?.status === "Pending" && item && !item.costUnavailable && Number(item.unitCost) > 0) return Number(item.unitCost);
+      if (line.costSnapshot === true) return savedLineCost;
       if (savedLineCost !== null && savedLineCost > 0) return savedLineCost;
       if (item && !item.costUnavailable && Number(item.unitCost || 0) > 0) return Number(item.unitCost);
       if (line.costUnavailable === true || item?.costUnavailable) return null;
@@ -3528,7 +3530,7 @@
     }
 
     function requestRegisterRow(request, line) {
-      const cost = requestLineCost(line);
+      const cost = requestLineCost(line, request);
       const total = cost === null ? null : cost * Number(line.quantity || 0);
       const item = state.items.find(record => record.id === line.itemId);
       const photo = item?.photoData || request.photoData || "";
@@ -3612,7 +3614,7 @@
       const company = $("requestReportCompany")?.value.trim().toLowerCase() || "";
       const itemSearch = $("requestReportItem")?.value.trim().toLowerCase() || "";
       return state.requests.flatMap(request => requestLines(request).map(line => {
-        const unitCost = requestLineCost(line);
+        const unitCost = requestLineCost(line, request);
         return { request, line, unitCost, totalCost: unitCost === null ? null : unitCost * Number(line.quantity || 0) };
       })).filter(({ request, line }) => (!from || request.requestDate >= from)
         && (!to || request.requestDate <= to)
@@ -4991,6 +4993,9 @@
         const qty = Math.max(0, Number(line.quantity || 0));
         const fifo = deductStockFifo(item, qty);
         if (!fifo.ok) return;
+        line.unitCost = requestLineCost(line, request);
+        line.costUnavailable = line.unitCost === null;
+        line.costSnapshot = true;
         const issuedFrom = fifo.deductions.map(row => `${row.location || "No location"}${row.bin ? ` / ${row.bin}` : ""}: ${row.quantity} ${item.unit || ""}`).join("; ");
         line.issuedDeductions = fifo.deductions.map(row => ({ ...row }));
         line.issuedFrom = issuedFrom;
@@ -5017,6 +5022,7 @@
         item.movements.push({ amount: -qty, reason: `Approved request: ${request.requestType} to ${request.requestedBy || "requester"}`, location: item.issuedFrom, date: new Date().toISOString() });
         changedItems.push(item);
       });
+      request.items = lines;
       request.status = "Approved";
       request.approvedAt = new Date().toISOString();
       request.updatedAt = new Date().toISOString();
